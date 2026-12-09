@@ -17,6 +17,8 @@ reef {
         count-scale 1.9
     }
 
+    bubbles file="art/world/bubble.kdl"
+
     colors-256 {
         random-color-brightness-min 0.3
     }

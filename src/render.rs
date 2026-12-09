@@ -11,6 +11,7 @@ use ratatui::{
 
 use crate::{
     app::{App, WaterBand},
+    bubble::Bubbles,
     creature::{CreatureDef, Entity, School, Variant},
     world::ReefWorld,
 };
@@ -36,8 +37,8 @@ pub fn render(frame: &mut Frame<'_>, app: &App) {
 }
 
 fn render_reef(frame: &mut Frame<'_>, area: Rect, app: &App, world: &ReefWorld) {
+    let band = WaterBand::for_reef(world, area.height);
     if app.show_background {
-        let band = WaterBand::for_reef(world, area.height);
         let water = Rect::new(
             area.x,
             area.y + band.top.max(0) as u16,
@@ -50,6 +51,9 @@ fn render_reef(frame: &mut Frame<'_>, area: Rect, app: &App, world: &ReefWorld) 
     render_layer(frame, area, world, LayerPosition::Surface);
     render_surface_overlay(frame, area);
     render_layer(frame, area, world, LayerPosition::Floor);
+    if let Some(bubbles) = &app.reef.bubbles {
+        render_bubbles(frame.buffer_mut(), area, band, world.viewport_x, bubbles);
+    }
     render_creatures(
         frame,
         area,
@@ -372,6 +376,35 @@ fn render_water(frame: &mut Frame<'_>, area: Rect, tick: u64) {
                 && let Some(cell) = buffer.cell_mut((area.x + x, area.y + y))
             {
                 cell.set_symbol(ripple).set_style(water_style);
+            }
+        }
+    }
+}
+
+fn render_bubbles(
+    buffer: &mut Buffer,
+    area: Rect,
+    band: WaterBand,
+    viewport_x: i32,
+    bubbles: &Bubbles,
+) {
+    let columns = i64::from(area.x)..i64::from(area.right());
+    let style = Style::new().fg(Color::Cyan);
+    for (world_x, row, glyph) in bubbles.sprites() {
+        if !(band.top..band.bottom).contains(&row) {
+            continue;
+        }
+
+        let y = area.y + row as u16;
+        let center_x = i64::from(area.x) + i64::from(world_x) - i64::from(viewport_x);
+        let left_x = center_x - (Span::raw(glyph).width() as i64 - 1) / 2;
+        for (offset, symbol) in glyph.chars().enumerate() {
+            let x = left_x + offset as i64;
+            if symbol != ' '
+                && columns.contains(&x)
+                && let Some(cell) = buffer.cell_mut((x as u16, y))
+            {
+                cell.set_char(symbol).set_style(style);
             }
         }
     }

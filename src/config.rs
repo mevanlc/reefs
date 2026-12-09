@@ -19,6 +19,7 @@ pub struct ReefConfig {
     pub horizontal: HorizontalConfig,
     pub vertical: VerticalConfig,
     pub creatures: CreatureBehaviorConfig,
+    pub bubble_file: Option<PathBuf>,
     pub colors: ReefColorConfig,
 }
 
@@ -94,6 +95,9 @@ fn parse_reef(node: &KdlNode) -> Result<ReefConfig> {
             scroll_enabled: prop_bool(vertical_scroll, "enabled")?,
         },
         creatures: parse_creatures(creatures)?,
+        bubble_file: optional_child(node, "bubbles")
+            .map(|node| prop_string(node, "file").map(PathBuf::from))
+            .transpose()?,
         colors: parse_reef_colors(node)?,
     })
 }
@@ -219,7 +223,7 @@ fn prop_bool(node: &KdlNode, name: &str) -> Result<bool> {
         .ok_or_else(|| eyre!("`{}` requires bool property `{name}`", node.name().value()))
 }
 
-fn prop_float(node: &KdlNode, name: &str) -> Result<f64> {
+pub(crate) fn prop_float(node: &KdlNode, name: &str) -> Result<f64> {
     node.get(name)
         .and_then(|value| {
             value

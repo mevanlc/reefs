@@ -8,6 +8,7 @@ use rand::{RngExt, rngs::ThreadRng};
 use ratatui::{DefaultTerminal, Frame, layout::Rect, style::Color};
 
 use crate::{
+    bubble::Bubbles,
     config::{AppConfig, ReefColorConfig},
     creature::{
         ActivityState, CreatureDef, CreaturePreferences, Entity, PoseIntent, Territory, Variant,
@@ -57,6 +58,7 @@ pub struct SpawnModal {
 
 pub struct ReefState {
     pub world: ReefWorld,
+    pub bubbles: Option<Bubbles>,
     pub respawn_delay: Duration,
     pub last_area: Rect,
     pub min_height: u16,
@@ -135,6 +137,12 @@ impl App {
         let color_config = config.reef.colors;
         let surface = load_world_layer(&config.reef.horizontal.surface)?;
         let floor = load_world_layer(&config.reef.horizontal.floor)?;
+        let bubbles = config
+            .reef
+            .bubble_file
+            .as_deref()
+            .map(Bubbles::load)
+            .transpose()?;
         let min_height = surface
             .height
             .saturating_add(floor.height)
@@ -147,6 +155,7 @@ impl App {
         );
         let reef = ReefState {
             world,
+            bubbles,
             respawn_delay: Duration::from_millis(config.reef.creatures.respawn_delay_ms),
             last_area: launch_area,
             min_height,
@@ -497,6 +506,9 @@ fn tick_reef(
     let now = Instant::now();
     let bounds = reef.world.simulated_bounds(reef.last_area.width);
     let band = WaterBand::for_reef(&reef.world, reef.last_area.height);
+    if let Some(bubbles) = &mut reef.bubbles {
+        bubbles.tick(bounds, band.top..band.bottom, rng);
+    }
     let mut active_counts = active_entity_counts(definitions.len(), entities);
 
     for (copy_index, entity) in entities.iter_mut().enumerate() {

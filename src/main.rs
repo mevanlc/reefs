@@ -1,4 +1,5 @@
 mod app;
+mod bubble;
 mod config;
 mod creature;
 mod kdl_parse;

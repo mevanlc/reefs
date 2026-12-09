@@ -1,0 +1,9 @@
+// The first size is used at spawn. Each grow-chance is a roll to enter
+// that size from the previous one when the bubble rises by a row.
+sizes {
+    "."
+    "o" grow-chance=0.075
+    "O" grow-chance=0.048
+    "()" grow-chance=0.033
+    "( )" grow-chance=0.018
+}
