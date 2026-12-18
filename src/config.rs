@@ -64,7 +64,16 @@ pub fn load_config(path: &Path) -> Result<AppConfig> {
         fs::read_to_string(path).wrap_err_with(|| format!("reading {}", path.display()))?;
     let doc = kdl_parse::parse_document(path, &source)?;
 
-    parse_config(&doc)
+    let mut config = parse_config(&doc)
+        .wrap_err_with(|| format!("invalid configuration in {}", path.display()))?;
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let horizontal = &mut config.reef.horizontal;
+    horizontal.floor.file = dir.join(&horizontal.floor.file);
+    horizontal.surface.file = dir.join(&horizontal.surface.file);
+    if let Some(file) = &mut config.reef.bubble_file {
+        *file = dir.join(&*file);
+    }
+    Ok(config)
 }
 
 fn parse_config(doc: &KdlDocument) -> Result<AppConfig> {

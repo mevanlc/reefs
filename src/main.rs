@@ -3,12 +3,14 @@ mod bubble;
 mod config;
 mod creature;
 mod kdl_parse;
+mod reef_data;
 mod render;
 mod world;
 
-use std::{env, io};
+use std::{io, path::PathBuf};
 
-use color_eyre::eyre::{Result, eyre};
+use clap::{Parser, Subcommand};
+use color_eyre::eyre::Result;
 use crossterm::{
     event::{DisableMouseCapture, EnableMouseCapture},
     execute,
@@ -16,16 +18,65 @@ use crossterm::{
 
 use crate::{
     app::{App, CreatureColorMode},
-    creature::load_creatures,
+    reef_data::{ReefData, WriteMode, write_defaults},
 };
+
+#[derive(Debug, Parser)]
+#[command(
+    version,
+    about = "A colorful terminal aquarium",
+    args_conflicts_with_subcommands = true
+)]
+struct Cli {
+    /// Load a config directory or a specific KDL file.
+    #[arg(long, value_name = "PATH")]
+    config: Option<PathBuf>,
+
+    /// Color mode for creatures.
+    #[arg(long, value_enum, default_value = "256", overrides_with = "colors")]
+    colors: CreatureColorMode,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Write the bundled reef configuration and art.
+    Config {
+        #[command(subcommand)]
+        action: ConfigCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// Write defaults to a directory that does not exist yet.
+    New { dir: PathBuf },
+    /// Write defaults, replacing existing files at the bundled paths.
+    Overwrite { dir: PathBuf },
+    /// Write only missing files.
+    Update { dir: PathBuf },
+}
 
 fn main() -> Result<()> {
     color_eyre::install()?;
 
-    let options = parse_cli_args(env::args().skip(1))?;
-    let config = config::load_config("config.kdl".as_ref())?;
-    let definitions = load_creatures("art/creatures".as_ref())?;
+    let cli = Cli::parse();
+    if let Some(Command::Config { action }) = cli.command {
+        let (dir, mode) = match action {
+            ConfigCommand::New { dir } => (dir, WriteMode::New),
+            ConfigCommand::Overwrite { dir } => (dir, WriteMode::Overwrite),
+            ConfigCommand::Update { dir } => (dir, WriteMode::Update),
+        };
+        return write_defaults(&dir, mode);
+    }
 
+    let data = ReefData::discover(cli.config.as_deref())?;
+    run_reef(data, cli.colors)
+}
+
+fn run_reef(data: ReefData, colors: CreatureColorMode) -> Result<()> {
     let mut terminal = ratatui::init();
     let mut mouse_enabled = false;
 
@@ -36,12 +87,7 @@ fn main() -> Result<()> {
 
         let launch_size = terminal.size()?;
         let launch_area = ratatui::layout::Rect::new(0, 0, launch_size.width, launch_size.height);
-        let mut app = App::new_with_color_mode(
-            config,
-            definitions,
-            launch_area,
-            options.creature_color_mode,
-        )?;
+        let mut app = App::new_with_color_mode(data, launch_area, colors);
         app.run(&mut terminal)
     })();
 
@@ -59,46 +105,6 @@ fn main() -> Result<()> {
     result
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct CliOptions {
-    creature_color_mode: CreatureColorMode,
-}
-
-fn parse_cli_args<I, S>(args: I) -> Result<CliOptions>
-where
-    I: IntoIterator<Item = S>,
-    S: Into<String>,
-{
-    let mut options = CliOptions::default();
-    let mut args = args.into_iter().map(Into::into);
-
-    while let Some(arg) = args.next() {
-        if arg == "--colors" {
-            let value = args
-                .next()
-                .ok_or_else(|| eyre!("--colors requires a value: 16, 256, or true"))?;
-            options.creature_color_mode = parse_color_mode(&value)?;
-        } else if let Some(value) = arg.strip_prefix("--colors=") {
-            options.creature_color_mode = parse_color_mode(value)?;
-        } else {
-            return Err(eyre!("unsupported argument {arg:?}"));
-        }
-    }
-
-    Ok(options)
-}
-
-fn parse_color_mode(value: &str) -> Result<CreatureColorMode> {
-    match value {
-        "16" => Ok(CreatureColorMode::Ansi16),
-        "256" => Ok(CreatureColorMode::Indexed256),
-        "true" => Ok(CreatureColorMode::TrueColor),
-        _ => Err(eyre!(
-            "unsupported --colors value {value:?}; expected 16, 256, or true"
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf, process::Command};
@@ -111,9 +117,9 @@ mod tests {
     #[test]
     fn colors_flag_defaults_to_256() {
         assert_eq!(
-            parse_cli_args(std::iter::empty::<&str>())
+            Cli::try_parse_from(["reefs"])
                 .expect("empty args parse")
-                .creature_color_mode,
+                .colors,
             CreatureColorMode::Indexed256
         );
     }
@@ -121,28 +127,28 @@ mod tests {
     #[test]
     fn parses_colors_flag_values() {
         assert_eq!(
-            parse_cli_args(["--colors", "16"])
+            Cli::try_parse_from(["reefs", "--colors", "16"])
                 .expect("16 colors parses")
-                .creature_color_mode,
+                .colors,
             CreatureColorMode::Ansi16
         );
         assert_eq!(
-            parse_cli_args(["--colors=256"])
+            Cli::try_parse_from(["reefs", "--colors=256"])
                 .expect("256 colors parses")
-                .creature_color_mode,
+                .colors,
             CreatureColorMode::Indexed256
         );
         assert_eq!(
-            parse_cli_args(["--colors", "true"])
+            Cli::try_parse_from(["reefs", "--colors", "true"])
                 .expect("truecolor parses")
-                .creature_color_mode,
+                .colors,
             CreatureColorMode::TrueColor
         );
     }
 
     #[test]
     fn rejects_unsupported_colors_flag_values() {
-        assert!(parse_cli_args(["--colors", "8"]).is_err());
+        assert!(Cli::try_parse_from(["reefs", "--colors", "8"]).is_err());
     }
 
     #[test]

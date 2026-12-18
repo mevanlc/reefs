@@ -824,7 +824,11 @@ pub fn load_creatures(dir: &Path) -> Result<Vec<CreatureDef>> {
         .collect::<Result<Vec<_>>>()?;
 
     if creatures.is_empty() {
-        Err(eyre!("no .kdl creatures found in {}", dir.display()))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("no .kdl creatures found in {}", dir.display()),
+        )
+        .into())
     } else {
         Ok(creatures)
     }

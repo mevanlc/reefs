@@ -9,13 +9,14 @@ use ratatui::{DefaultTerminal, Frame, layout::Rect, style::Color};
 
 use crate::{
     bubble::Bubbles,
-    config::{AppConfig, ReefColorConfig},
+    config::ReefColorConfig,
     creature::{
         ActivityState, CreatureDef, CreaturePreferences, Entity, PoseIntent, Territory, Variant,
         tallest_variant_height,
     },
+    reef_data::ReefData,
     render,
-    world::{ReefWorld, WorldBounds, load_world_layer},
+    world::{ReefWorld, WorldBounds},
 };
 
 const DEFAULT_TICK_RATE: Duration = Duration::from_millis(220);
@@ -42,11 +43,14 @@ pub struct App {
     tick_rate: Duration,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum CreatureColorMode {
+    #[value(name = "16")]
     Ansi16,
     #[default]
+    #[value(name = "256")]
     Indexed256,
+    #[value(name = "true")]
     TrueColor,
 }
 
@@ -115,34 +119,31 @@ impl WaterBand {
 impl App {
     #[cfg(test)]
     pub fn new(
-        config: AppConfig,
+        config: crate::config::AppConfig,
         definitions: Vec<CreatureDef>,
         launch_area: Rect,
     ) -> Result<Self> {
-        Self::new_with_color_mode(
-            config,
-            definitions,
+        Ok(Self::new_with_color_mode(
+            ReefData::from_config(config, definitions)?,
             launch_area,
             CreatureColorMode::default(),
-        )
+        ))
     }
 
     pub fn new_with_color_mode(
-        config: AppConfig,
-        definitions: Vec<CreatureDef>,
+        data: ReefData,
         launch_area: Rect,
         creature_color_mode: CreatureColorMode,
-    ) -> Result<Self> {
+    ) -> Self {
+        let ReefData {
+            config,
+            definitions,
+            surface,
+            floor,
+            bubbles,
+        } = data;
         let initial_count_scale = config.reef.creatures.count_scale;
         let color_config = config.reef.colors;
-        let surface = load_world_layer(&config.reef.horizontal.surface)?;
-        let floor = load_world_layer(&config.reef.horizontal.floor)?;
-        let bubbles = config
-            .reef
-            .bubble_file
-            .as_deref()
-            .map(Bubbles::load)
-            .transpose()?;
         let min_height = surface
             .height
             .saturating_add(floor.height)
@@ -177,7 +178,7 @@ impl App {
             tick_rate: DEFAULT_TICK_RATE,
         };
         app.spawn_initial_entities(initial_count_scale);
-        Ok(app)
+        app
     }
 
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
@@ -1532,15 +1533,9 @@ mod tests {
 
     #[test]
     fn spawned_creatures_use_their_defined_colors_in_truecolor_mode() {
-        let config = load_config("config.kdl".as_ref()).expect("config loads");
-        let definitions = load_creatures("art/creatures".as_ref()).expect("creatures load");
-        let mut app = App::new_with_color_mode(
-            config,
-            definitions,
-            Rect::new(0, 0, 120, 40),
-            CreatureColorMode::TrueColor,
-        )
-        .expect("app starts");
+        let data = ReefData::discover(Some("config.kdl".as_ref())).expect("reef data loads");
+        let mut app =
+            App::new_with_color_mode(data, Rect::new(0, 0, 120, 40), CreatureColorMode::TrueColor);
         let bertrand = app
             .definitions
             .iter()
